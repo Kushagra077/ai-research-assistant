@@ -157,7 +157,7 @@ def main():
             3. **Optional:** Add `TAVILY_API_KEY` for better search
             4. **Run:** `streamlit run streamlit_app.py`
             
-            Need help? Check `SETUP_GUIDE.md`
+            Need help? Check `README.md`
             """)
     
     # Main content

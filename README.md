@@ -6,9 +6,9 @@ A sophisticated multi-agent system that conducts autonomous research, fact-check
 
 - **Multi-Agent Architecture**: Coordinated agents for research, fact-checking, and report writing
 - **Intelligent Web Search**: Automated search query generation with multiple sources
-- **RAG-Powered Analysis**: ChromaDB vector storage for efficient information retrieval
-- **Fact Verification**: Automated claim extraction and cross-source verification
-- **Professional Reports**: Structured markdown reports with proper citations
+- **RAG-Powered Analysis**: Pages are chunked into ChromaDB, and the closest passages are retrieved to check each claim and write each report section
+- **Fact Verification**: Claims are extracted and checked by an LLM against passages from pages other than the one they came from
+- **Cited Reports**: Markdown reports whose inline citation numbers match the reference list
 - **Flexible LLM Support**: Works with Gemini, Mistral, and Groq APIs
 - **Configurable Depth**: Basic, detailed, or comprehensive research modes
 
@@ -48,7 +48,7 @@ A sophisticated multi-agent system that conducts autonomous research, fact-check
 
 ### Prerequisites
 
-- Python 3.9 or higher
+- Python 3.12 (the version the tests run on)
 - API key for at least one LLM provider (Gemini/Mistral/Groq)
 - (Optional) Tavily API key for enhanced web search
 
@@ -97,7 +97,7 @@ TAVILY_API_KEY=your_tavily_api_key_here
 
 # Configuration
 PRIMARY_LLM_PROVIDER=gemini  # or mistral, groq
-PRIMARY_MODEL=gemini-2.5-pro
+PRIMARY_MODEL=              # empty uses the provider's default
 ```
 
 ### Getting API Keys
@@ -128,6 +128,8 @@ Follow the interactive prompts to:
 2. Select research depth (basic/detailed/comprehensive)
 3. Confirm and start research
 
+The first run downloads Chroma's local embedding model (all-MiniLM-L6-v2, about 80 MB).
+
 The system will:
 - Generate intelligent search queries
 - Gather information from multiple sources
@@ -153,6 +155,7 @@ ai-research-assistant/
 │   │   ├── state.py                # State definitions
 │   │   └── report_saver.py         # Output management
 │   └── config.py                   # Configuration
+├── tests/                          # Offline tests (no API keys)
 ├── main.py                         # CLI entry point
 ├── requirements.txt
 ├── .env.example
@@ -170,15 +173,15 @@ ai-research-assistant/
 | `GROQ_API_KEY` | Groq API key | One of three |
 | `TAVILY_API_KEY` | Tavily search API | Optional |
 | `PRIMARY_LLM_PROVIDER` | LLM to use (gemini/mistral/groq) | No (default: gemini) |
-| `PRIMARY_MODEL` | Specific model name | No |
+| `PRIMARY_MODEL` | Specific model name | No (default: per provider) |
 | `ENABLE_FACT_CHECKING` | Enable fact verification | No (default: true) |
-| `MAX_SOURCES_PER_QUERY` | Max sources to analyze | No (default: 5) |
+| `MAX_SOURCES_PER_QUERY` | Max pages read per run | No (default: 5) |
 
 ### Research Depth Options
 
-- **Basic**: 2 search queries, faster execution (~2-3 minutes)
-- **Detailed**: 4 search queries, balanced depth (~4-6 minutes)
-- **Comprehensive**: 6 search queries, thorough analysis (~8-12 minutes)
+- **Basic**: 2 search queries, up to 3 claims checked
+- **Detailed**: 3 search queries, up to 5 claims checked
+- **Comprehensive**: 5 search queries, up to 8 claims checked
 
 ## 📊 Output
 
@@ -222,18 +225,18 @@ Try researching:
    - Generates diverse search queries using LLM
    - Executes web searches (Tavily or DuckDuckGo)
    - Extracts content using Trafilatura
-   - Stores content in ChromaDB for RAG
+   - Chunks the content into ChromaDB, tagged by run, for retrieval
 
 2. **Fact Checker Agent**
    - Extracts factual claims from content
-   - Cross-references claims across sources
+   - Retrieves passages from other sources for each claim; with none, the claim stays unverified
    - Assigns confidence scores
    - Filters high-confidence verified facts
 
 3. **Report Writer Agent**
    - Generates structured outline
    - Writes comprehensive sections
-   - Formats citations properly
+   - Retrieves passages per section and drops citation numbers it was not given
    - Compiles final markdown report
 
 ### Technology Stack
@@ -253,7 +256,7 @@ Try researching:
 # Install dev dependencies
 pip install pytest pytest-asyncio
 
-# Run tests
+# Run tests (offline, no API keys)
 pytest tests/
 ```
 
@@ -271,6 +274,12 @@ Edit `src/tools/web_tools.py` to:
 - Modify content extraction logic
 - Adjust filtering criteria
 
+## ⚠️ Limitations
+
+- Verification is an LLM's judgement over retrieved passages, not proof.
+- A citation number points to a source the model was shown; nothing checks that the sentence matches it.
+- The tests use a fake model and a fake embedding, so they check the wiring, not answer quality.
+
 ## 📝 License
 
 This project is provided as-is for educational and portfolio purposes.
@@ -282,29 +291,3 @@ This is a portfolio project, but suggestions and improvements are welcome!
 ## 📧 Contact
 
 Built as a portfolio project for AI Engineering positions.
-
----
-
-## 🎓 Portfolio Highlights
-
-**Why this project stands out:**
-
-✅ **Production-Ready Architecture**: Modular, scalable design with proper separation of concerns
-
-✅ **Multi-Agent Coordination**: Demonstrates understanding of agentic AI patterns
-
-✅ **RAG Implementation**: Practical vector database usage for enhanced retrieval
-
-✅ **Error Handling**: Robust error handling and graceful degradation
-
-✅ **Configurability**: Environment-based configuration for different deployment scenarios
-
-✅ **Real-World Application**: Solves actual business problems with measurable value
-
-✅ **Clean Code**: Well-documented, type-hinted, following Python best practices
-
-✅ **Tool Integration**: Shows ability to work with multiple APIs and services
-
----
-
-**Built with ❤️ using LangChain, LangGraph, and modern AI technologies**
