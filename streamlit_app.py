@@ -128,7 +128,7 @@ def main():
             min_value=3,
             max_value=10,
             value=settings.max_sources_per_query,
-            help="Number of sources to analyze per search query"
+            help="Maximum pages read per run"
         )
         
         # About
@@ -141,7 +141,7 @@ def main():
         - **DuckDuckGo** for web search
         - Multiple LLM providers
         
-        [GitHub](https://github.com/yourusername/ai-research-assistant) | [Docs](./README.md)
+        [GitHub](https://github.com/Kushagra077/ai-research-assistant) | [Docs](./README.md)
         """)
         
         # Setup instructions
