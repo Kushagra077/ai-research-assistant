@@ -3,12 +3,16 @@ import chromadb
 from chromadb.config import Settings
 from typing import List, Dict, Optional
 from datetime import datetime
-import hashlib
 import json
 
 
 class VectorStoreManager:
     """Manages ChromaDB for storing and retrieving research content."""
+
+    # None uses Chroma's default local model (all-MiniLM-L6-v2). Tests swap it.
+    embedding_function = None
+    chunk_size = 1000
+    chunk_overlap = 150
     
     def __init__(self, persist_directory: str = "./chroma_db"):
         self.persist_directory = persist_directory
@@ -21,20 +25,36 @@ class VectorStoreManager:
     def initialize_collection(self, collection_name: str = "research_content"):
         """Initialize or get the collection."""
         try:
+            kwargs = {}
+            if self.embedding_function is not None:
+                kwargs["embedding_function"] = self.embedding_function
             self.collection = self.client.get_or_create_collection(
                 name=collection_name,
-                metadata={"description": "Research content and citations"}
+                metadata={"description": "Research content and citations"},
+                **kwargs
             )
             return True
         except Exception as e:
             print(f"Error initializing collection: {e}")
             return False
     
-    def add_documents(self, documents: List[Dict]) -> bool:
-        """Add documents to the vector store.
+    def chunk_text(self, text: str) -> List[str]:
+        """Split text into overlapping chunks small enough to embed."""
+        text = (text or "").strip()
+        step = self.chunk_size - self.chunk_overlap
+        chunks = []
+        for start in range(0, len(text), step):
+            chunks.append(text[start:start + self.chunk_size])
+            if start + self.chunk_size >= len(text):
+                break
+        return chunks
+
+    def add_documents(self, documents: List[Dict], run_id: str) -> bool:
+        """Chunk documents and add them to the vector store.
         
         Args:
             documents: List of dicts with 'content', 'url', 'title', 'metadata'
+            run_id: Research run the chunks belong to, so runs never mix
         """
         if not self.collection:
             self.initialize_collection()
@@ -44,50 +64,51 @@ class VectorStoreManager:
             texts = []
             metadatas = []
             
-            for doc in documents:
-                # Create unique ID
-                doc_id = hashlib.md5(
-                    f"{doc.get('url', '')}_{doc.get('content', '')[:100]}".encode()
-                ).hexdigest()
-                
-                ids.append(doc_id)
-                texts.append(doc.get('content', ''))
-                metadatas.append({
-                    'url': doc.get('url', ''),
-                    'title': doc.get('title', ''),
-                    'added_at': datetime.now().isoformat(),
-                    **doc.get('metadata', {})
-                })
+            for doc_index, doc in enumerate(documents):
+                for chunk_index, chunk in enumerate(self.chunk_text(doc.get('content', ''))):
+                    ids.append(f"{run_id}:{doc_index}:{chunk_index}")
+                    texts.append(chunk)
+                    metadatas.append({
+                        'url': doc.get('url', ''),
+                        'title': doc.get('title', ''),
+                        'run_id': run_id,
+                        'added_at': datetime.now().isoformat(),
+                        **doc.get('metadata', {})
+                    })
             
-            # Add to collection
-            self.collection.add(
-                ids=ids,
-                documents=texts,
-                metadatas=metadatas
-            )
-            
+            if not ids:
+                return False
+            self.collection.add(ids=ids, documents=texts, metadatas=metadatas)
             return True
         except Exception as e:
             print(f"Error adding documents: {e}")
             return False
     
-    def search(self, query: str, n_results: int = 5) -> List[Dict]:
-        """Search for relevant documents.
+    def search(self, query: str, run_id: str, n_results: int = 5,
+               exclude_url: Optional[str] = None) -> List[Dict]:
+        """Return the chunks of one research run closest to the query.
         
         Args:
             query: Search query
+            run_id: Only return chunks stored by this research run
             n_results: Number of results to return
+            exclude_url: Leave out chunks from this page
             
         Returns:
-            List of relevant documents with metadata
+            List of relevant chunks with metadata
         """
         if not self.collection:
             self.initialize_collection()
         
+        where = {"run_id": run_id}
+        if exclude_url:
+            where = {"$and": [where, {"url": {"$ne": exclude_url}}]}
+        
         try:
             results = self.collection.query(
                 query_texts=[query],
-                n_results=n_results
+                n_results=n_results,
+                where=where
             )
             
             documents = []

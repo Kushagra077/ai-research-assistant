@@ -1,8 +1,16 @@
 """Configuration management for the AI Research Assistant."""
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Literal, Optional, List
 import os
 from datetime import datetime, timedelta
+
+
+DEFAULT_MODELS = {
+    "gemini": "gemini-3.8-flash",
+    "mistral": "mistral-large-latest",
+    "groq": "openai/gpt-oss-120b",
+}
 
 
 class Settings(BaseSettings):
@@ -23,7 +31,7 @@ class Settings(BaseSettings):
     
     # LLM Configuration
     primary_llm_provider: Literal["gemini", "mistral", "groq"] = "gemini"
-    primary_model: str = "gemini-2.5-pro"
+    primary_model: str = ""  # empty picks the provider's default
     
     # Fallback models (in order of preference)
     fallback_models: List[str] = []
@@ -51,6 +59,12 @@ class Settings(BaseSettings):
     max_content_length_detailed: int = 5000
     max_content_length_comprehensive: int = 8000
     
+    @model_validator(mode="after")
+    def _default_model(self):
+        if not self.primary_model:
+            self.primary_model = DEFAULT_MODELS[self.primary_llm_provider]
+        return self
+    
     def get_llm(self):
         """Get the configured LLM instance."""
         from langchain_google_genai import ChatGoogleGenerativeAI
@@ -59,19 +73,19 @@ class Settings(BaseSettings):
         
         if self.primary_llm_provider == "gemini" and self.google_api_key:
             return ChatGoogleGenerativeAI(
-                model=self.primary_model or "gemini-2.5-pro",
+                model=self.primary_model or DEFAULT_MODELS["gemini"],
                 google_api_key=self.google_api_key,
                 temperature=0.7
             )
         elif self.primary_llm_provider == "mistral" and self.mistral_api_key:
             return ChatMistralAI(
-                model=self.primary_model or "mistral-large-latest",
+                model=self.primary_model or DEFAULT_MODELS["mistral"],
                 mistral_api_key=self.mistral_api_key,
                 temperature=0.7
             )
         elif self.primary_llm_provider == "groq" and self.groq_api_key:
             return ChatGroq(
-                model=self.primary_model or "mixtral-8x7b-32768",
+                model=self.primary_model or DEFAULT_MODELS["groq"],
                 groq_api_key=self.groq_api_key,
                 temperature=0.7
             )

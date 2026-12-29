@@ -9,8 +9,9 @@ import json
 class FactCheckerAgent:
     """Agent responsible for fact-checking and validating information."""
     
-    def __init__(self):
+    def __init__(self, vector_store):
         self.llm_manager = LLMManager(settings)
+        self.vector_store = vector_store
     
     def extract_claims(self, content_list: List[Dict]) -> List[Dict]:
         """Extract factual claims from research content."""
@@ -56,32 +57,33 @@ Return ONLY valid JSON, nothing else."""
             print(f"Error extracting claims: {e}")
             return []
     
-    def verify_claim(self, claim: Dict, all_content: List[Dict]) -> Dict:
-        """Verify a single claim against all available content."""
+    def verify_claim(self, claim: Dict, all_content: List[Dict], run_id: str) -> Dict:
+        """Check a claim against passages retrieved from the other sources."""
         
-        # Get relevant content snippets
+        source_url = claim.get('source_url', '')
         relevant_snippets = []
-        for content in all_content[:10]:
-            if any(word.lower() in content.get('content', '').lower() 
-                   for word in claim.get('claim', '').split()[:5]):
-                relevant_snippets.append({
-                    'title': content.get('title', ''),
-                    'url': content.get('url', ''),
-                    'snippet': content.get('content', '')[:500]
-                })
+        # Without a known origin page we cannot say what counts as a second source.
+        if source_url in {c.get('url', '') for c in all_content}:
+            relevant_snippets = [
+                {'title': hit['title'], 'url': hit['url'], 'snippet': hit['content']}
+                for hit in self.vector_store.search(
+                    claim.get('claim', ''), run_id, n_results=3, exclude_url=source_url
+                )
+            ]
         
         if not relevant_snippets:
             return {
                 'claim': claim.get('claim', ''),
+                'source_url': source_url,
                 'verified': False,
                 'confidence': 0.3,
                 'evidence': [],
-                'notes': 'Insufficient evidence to verify'
+                'notes': 'No second source to check this claim against'
             }
         
         snippets_text = "\n\n".join([
             f"Source {i+1}: {s['title']}\nURL: {s['url']}\n{s['snippet']}"
-            for i, s in enumerate(relevant_snippets[:3])
+            for i, s in enumerate(relevant_snippets)
         ])
         
         prompt = f"""You are a fact-checker. Verify the following claim using the provided sources.
@@ -113,7 +115,8 @@ Return ONLY valid JSON."""
             from src.utils.llm_manager import LLMManager
             result = LLMManager.extract_and_parse_json(content)
             result['claim'] = claim.get('claim', '')
-            result['evidence'] = [s['url'] for s in relevant_snippets]
+            result['source_url'] = source_url
+            result['evidence'] = list(dict.fromkeys(s['url'] for s in relevant_snippets))
             
             return result
         except Exception as e:
@@ -154,7 +157,7 @@ Return ONLY valid JSON."""
         verified_results = []
         for i, claim in enumerate(claims):
             print(f"  Verifying claim {i+1}/{len(claims)}...")
-            result = self.verify_claim(claim, raw_content)
+            result = self.verify_claim(claim, raw_content, state.get('run_id', ''))
             verified_results.append(result)
             # Note: Rate limiting delay is now handled by LLMManager
         

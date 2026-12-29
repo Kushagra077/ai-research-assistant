@@ -12,8 +12,9 @@ class ResearchWorkflow:
     
     def __init__(self):
         self.research_agent = ResearchAgent()
-        self.fact_checker_agent = FactCheckerAgent()
-        self.report_writer_agent = ReportWriterAgent()
+        vector_store = self.research_agent.vector_store
+        self.fact_checker_agent = FactCheckerAgent(vector_store)
+        self.report_writer_agent = ReportWriterAgent(vector_store)
         self.graph = self._build_graph()
     
     def _build_graph(self) -> StateGraph:

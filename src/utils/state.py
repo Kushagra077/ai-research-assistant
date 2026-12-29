@@ -10,6 +10,7 @@ class ResearchState(TypedDict):
     # Input
     topic: str
     research_depth: str  # "basic", "detailed", "comprehensive"
+    run_id: str  # keeps one run's chunks apart from another's in the vector store
     
     # Research Phase
     search_queries: List[str]

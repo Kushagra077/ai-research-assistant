@@ -1,4 +1,5 @@
 """Report Writer Agent - Generates comprehensive research reports."""
+import re
 from typing import Dict, List
 from langchain_core.messages import HumanMessage
 from src.config import settings
@@ -10,8 +11,9 @@ import json
 class ReportWriterAgent:
     """Agent responsible for writing comprehensive research reports."""
     
-    def __init__(self):
+    def __init__(self, vector_store):
         self.llm_manager = LLMManager(settings)
+        self.vector_store = vector_store
     
     def generate_outline(self, topic: str, content_summary: str) -> List[Dict]:
         """Generate a report outline based on the research."""
@@ -57,20 +59,51 @@ Return ONLY valid JSON."""
                 {"section_number": 4, "title": "Conclusion", "key_points": [], "subsections": []}
             ]
     
-    def write_section(self, section: Dict, relevant_content: List[Dict], 
-                     verified_facts: List[Dict], all_sources: List[Dict]) -> str:
+    def retrieve_for_section(self, section: Dict, raw_content: List[Dict],
+                             run_id: str) -> List[Dict]:
+        """Retrieve the passages most relevant to one report section."""
+        query = f"{section.get('title', '')}. {', '.join(section.get('key_points', []))}"
+        passages = self.vector_store.search(query, run_id, n_results=6)
+        if passages:
+            return passages
+        print("    ⚠️  Retrieval returned nothing; using the first sources instead")
+        return [
+            {'url': c.get('url', ''), 'title': c.get('title', ''),
+             'content': c.get('content', '')[:1000]}
+            for c in raw_content[:3]
+        ]
+    
+    @staticmethod
+    def keep_known_citations(text: str, allowed: set) -> str:
+        """Drop citation numbers that do not point at a source the model was given."""
+        def replace(match):
+            kept = [n.strip() for n in match.group(2).split(',') if int(n) in allowed]
+            return f"{match.group(1)}[{', '.join(kept)}]" if kept else ""
+        return re.sub(r"([ \t]*)\[(\d+(?:\s*,\s*\d+)*)\]", replace, text)
+    
+    def write_section(self, section: Dict, raw_content: List[Dict],
+                      verified_facts: List[Dict], run_id: str) -> str:
         """Write a single section of the report."""
         
-        # Prepare content for this section
-        content_text = "\n\n".join([
-            f"Source: {c.get('title', 'Unknown')}\n{c.get('content', '')[:1000]}"
-            for c in relevant_content[:3]
-        ])
+        # Same numbering as the reference list built by format_citations
+        numbers = {c.get('url', ''): i for i, c in enumerate(raw_content, 1)}
+        passages = [
+            p for p in self.retrieve_for_section(section, raw_content, run_id)
+            if p['url'] in numbers
+        ]
+        allowed = {numbers[p['url']] for p in passages}
+        content_text = "\n\n".join(
+            f"[{numbers[p['url']]}] {p.get('title', 'Unknown')}\n{p['content']}"
+            for p in passages
+        )
         
-        facts_text = "\n".join([
-            f"- {f.get('claim', '')}"
-            for f in verified_facts[:5]
-        ])
+        fact_lines = []
+        for fact in verified_facts[:5]:
+            number = numbers.get(fact.get('source_url', ''))
+            if number:
+                allowed.add(number)
+            fact_lines.append(f"- {fact.get('claim', '')}" + (f" [{number}]" if number else ""))
+        facts_text = "\n".join(fact_lines)
         
         prompt = f"""You are writing a section for a research report. Use the provided information to write comprehensive, well-structured content.
 
@@ -89,14 +122,14 @@ Write a detailed section (300-500 words) that:
 2. Uses the verified facts and research content
 3. Is well-structured with clear paragraphs
 4. Maintains an objective, informative tone
-5. Includes inline references like [1], [2] for sources
+5. Cites sources inline using only the bracketed numbers shown above
 
 Write the section content only, no title (title will be added separately).
 """
         
         try:
             response = self.llm_manager.invoke_with_fallback([HumanMessage(content=prompt)])
-            return response.content.strip()
+            return self.keep_known_citations(response.content.strip(), allowed)
         except Exception as e:
             print(f"Error writing section: {e}")
             return f"Error generating content for section: {section.get('title', 'Unknown')}"
@@ -175,7 +208,6 @@ Write ONLY the executive summary text."""
         topic = state.get('topic', 'Unknown Topic')
         raw_content = state.get('raw_content', [])
         verified_facts = state.get('verified_facts', [])
-        search_results = state.get('search_results', [])
         
         if not raw_content:
             print("⚠️  No content available for report")
@@ -203,7 +235,8 @@ Write ONLY the executive summary text."""
         
         for i, section in enumerate(outline):
             print(f"    Section {i+1}/{len(outline)}: {section.get('title', 'Unknown')}")
-            content = self.write_section(section, raw_content, verified_facts, search_results)
+            content = self.write_section(
+                section, raw_content, verified_facts, state.get('run_id', ''))
             section_contents.append(content)
             section_titles.append(section.get('title', f'Section {i+1}'))
             # Note: Rate limiting delay is now handled by LLMManager

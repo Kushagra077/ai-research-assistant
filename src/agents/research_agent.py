@@ -6,6 +6,7 @@ from src.tools.vector_store import VectorStoreManager
 from src.config import settings
 from src.utils.llm_manager import LLMManager
 import json
+import uuid
 
 
 class ResearchAgent:
@@ -108,7 +109,7 @@ Example format: ["query 1", "query 2", "query 3"]
         
         return extracted_content
     
-    def store_in_vector_db(self, content_list: List[Dict]) -> bool:
+    def store_in_vector_db(self, content_list: List[Dict], run_id: str) -> bool:
         """Store extracted content in vector database for RAG."""
         if not content_list:
             return False
@@ -125,11 +126,7 @@ Example format: ["query 1", "query 2", "query 3"]
                 }
             })
         
-        return self.vector_store.add_documents(documents)
-    
-    def retrieve_relevant_content(self, query: str, n_results: int = 5) -> List[Dict]:
-        """Retrieve relevant content from vector database."""
-        return self.vector_store.search(query, n_results)
+        return self.vector_store.add_documents(documents, run_id)
     
     def run(self, state: Dict) -> Dict:
         """Main execution method for the research agent."""
@@ -152,11 +149,12 @@ Example format: ["query 1", "query 2", "query 3"]
         print(f"📊 Token budget for {depth}: ~{self.llm_manager.get_token_limit(depth)} tokens")
         
         # Store in vector database
-        if extracted_content:
-            self.store_in_vector_db(extracted_content)
+        run_id = uuid.uuid4().hex
+        if extracted_content and self.store_in_vector_db(extracted_content, run_id):
             print(f"💾 Stored content in vector database")
         
         # Update state
+        state['run_id'] = run_id
         state['search_queries'] = queries
         state['search_results'] = search_results
         state['raw_content'] = extracted_content

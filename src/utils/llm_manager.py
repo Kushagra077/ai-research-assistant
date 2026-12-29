@@ -12,20 +12,17 @@ class LLMManager:
     # Available models by provider
     AVAILABLE_MODELS = {
         "gemini": [
-            "gemini-2.5-pro",
-            "gemini-2.5-flash"
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite"
         ],
         "mistral": [
             "mistral-large-latest",
             "mistral-medium-latest",
-            "mistral-small-latest",
-            "open-mistral-7b"
+            "mistral-small-latest"
         ],
         "groq": [
-            "llama-3.1-8b-instant",
-            "openai/gpt-oss-20b",
-            "groq/compound",
-            "meta-llama/llama-guard-4-12b"
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b"
         ]
     }
     
